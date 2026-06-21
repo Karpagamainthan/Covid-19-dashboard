@@ -1,371 +1,135 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>COVID-19 Dashboard</title>
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css">
-  <link href="css/styles.css" rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
+<title>COVID-19 Situation Report</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500..700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/styles.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body>
-  <!-- Navigation -->
-  <nav class="navbar navbar-expand-lg navbar-dark bg-primary sticky-top">
-    <div class="container">
-      <a class="navbar-brand" href="#">
-        <i class="bi bi-virus me-2"></i>COVID-19 Dashboard
-      </a>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
-        <span class="navbar-toggler-icon"></span>
-      </button>
-      <div class="collapse navbar-collapse" id="navbarNav">
-        <ul class="navbar-nav ms-auto">
-          <li class="nav-item">
-            <button class="nav-link btn btn-link" id="toggleDark">
-              <i class="bi bi-moon-fill me-1"></i> <span id="darkModeText">Dark Mode</span>
-            </button>
-          </li>
-          <li class="nav-item">
-            <button class="nav-link btn btn-link" id="refreshData">
-              <i class="bi bi-arrow-clockwise me-1"></i> Refresh Data
-            </button>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#global">
-              <i class="bi bi-globe me-1"></i> Global
-            </a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#country">
-              <i class="bi bi-flag me-1"></i> Countries
-            </a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#india">
-              <i class="bi bi-geo-alt me-1"></i> India
-            </a>
-          </li>
-        </ul>
-      </div>
+
+<div class="ticker-wrap"><div class="ticker" id="ticker">Loading live figures…</div></div>
+
+<header class="masthead">
+  <div class="masthead-row">
+    <div>
+      <span class="eyebrow">Global Surveillance Dashboard</span>
+      <h1>COVID-19 Situation Report</h1>
     </div>
-  </nav>
-
-  <div class="container py-4">
-    <!-- Error Alert (initially hidden) -->
-    <div id="errorAlert" class="alert alert-danger alert-dismissible fade show d-none" role="alert">
-      <strong>Error!</strong> <span id="errorMessage">Failed to load data. Please try again later.</span>
-      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    <div class="controls">
+      <button class="icon-btn" id="darkToggle" aria-label="Toggle dark mode">🌙</button>
+      <button class="icon-btn" id="refreshBtn" aria-label="Refresh now">⟳</button>
     </div>
-
-    <!-- Header -->
-    <header class="text-center my-5">
-      <h1 class="display-4 fw-bold mb-3">COVID-19 Tracker Dashboard</h1>
-      <p class="lead text-muted">Real-time global pandemic statistics and trends</p>
-      <p id="lastUpdated" class="text-muted small mt-2">Last updated: Loading data...</p>
-    </header>
-
-    <!-- Global Stats -->
-    <section id="global" class="mb-4">
-      <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="section-title m-0">Global Overview</h2>
-        <span class="badge bg-info" id="globalDataAge"></span>
-      </div>
-      <div class="row g-4">
-        <div class="col-md-6 col-lg-3">
-          <div class="stat-card card h-100 confirmed-card">
-            <div class="card-body">
-              <h3 class="card-title text-muted fs-6">
-                <i class="bi bi-plus-circle me-1"></i> Total Cases
-              </h3>
-              <p class="display-6 fw-bold text-warning" id="globalCases">-</p>
-              <p class="card-text text-muted small" id="globalTodayCases">Loading...</p>
-            </div>
-          </div>
-        </div>
-        <div class="col-md-6 col-lg-3">
-          <div class="stat-card card h-100 active-card">
-            <div class="card-body">
-              <h3 class="card-title text-muted fs-6">
-                <i class="bi bi-activity me-1"></i> Active Cases
-              </h3>
-              <p class="display-6 fw-bold text-info" id="globalActive">-</p>
-              <p class="card-text text-muted small">Currently infected</p>
-            </div>
-          </div>
-        </div>
-        <div class="col-md-6 col-lg-3">
-          <div class="stat-card card h-100 recovered-card">
-            <div class="card-body">
-              <h3 class="card-title text-muted fs-6">
-                <i class="bi bi-heart me-1"></i> Recovered
-              </h3>
-              <p class="display-6 fw-bold text-success" id="globalRecovered">-</p>
-              <p class="card-text text-muted small" id="globalRecoveryRate">Loading...</p>
-            </div>
-          </div>
-        </div>
-        <div class="col-md-6 col-lg-3">
-          <div class="stat-card card h-100 deaths-card">
-            <div class="card-body">
-              <h3 class="card-title text-muted fs-6">
-                <i class="bi bi-x-circle me-1"></i> Deaths
-              </h3>
-              <p class="display-6 fw-bold text-danger" id="globalDeaths">-</p>
-              <p class="card-text text-muted small" id="globalDeathRate">Loading...</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Daily Snapshot -->
-    <section class="mb-5 card shadow-sm">
-      <div class="card-body">
-        <h2 class="section-title">Today's Snapshot</h2>
-        <div class="mb-3">
-          <p class="text-warning small fw-bold">
-            <i class="bi bi-arrow-up me-1"></i> Today's Cases: <span id="todayCasesBar">-</span>
-          </p>
-          <div class="progress">
-            <div id="todayCasesProgress" class="progress-bar bg-warning" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
-          </div>
-        </div>
-        <div>
-          <p class="text-success small fw-bold">
-            <i class="bi bi-arrow-down me-1"></i> Today's Recoveries: <span id="todayRecoveredBar">-</span>
-          </p>
-          <div class="progress">
-            <div id="todayRecoveredProgress" class="progress-bar bg-success" role="progressbar" style="width: 0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Vaccination Stats -->
-    <section class="mb-5">
-      <h2 class="section-title">Vaccination Overview</h2>
-      <div class="row g-4">
-        <div class="col-md-4">
-          <div class="stat-card card h-100 vaccinated-card">
-            <div class="card-body text-center">
-              <h3 class="card-title text-muted fs-6">
-                <i class="bi bi-shield me-1"></i> Total Vaccinated
-              </h3>
-              <p class="display-6 fw-bold text-primary" id="totalVaccinated">-</p>
-            </div>
-          </div>
-        </div>
-        <div class="col-md-4">
-          <div class="stat-card card h-100 vaccinated-card">
-            <div class="card-body text-center">
-              <h3 class="card-title text-muted fs-6">
-                <i class="bi bi-shield-check me-1"></i> Fully Vaccinated
-              </h3>
-              <p class="display-6 fw-bold text-primary" id="fullyVaccinated">-</p>
-            </div>
-          </div>
-        </div>
-        <div class="col-md-4">
-          <div class="stat-card card h-100 vaccinated-card">
-            <div class="card-body text-center">
-              <h3 class="card-title text-muted fs-6">
-                <i class="bi bi-shield-plus me-1"></i> Booster Doses
-              </h3>
-              <p class="display-6 fw-bold text-primary" id="boosterDoses">-</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Global Trend Chart -->
-    <section class="mb-5 card shadow-sm">
-      <div class="card-body">
-        <h2 class="section-title">7-Day Global Trends</h2>
-        <div class="chart-container">
-          <canvas id="trendChart" height="300" aria-label="7-Day Global COVID-19 Trends" role="img"></canvas>
-        </div>
-      </div>
-    </section>
-
-    <!-- Countries Table -->
-    <section id="country" class="mb-5 card shadow-sm">
-      <div class="card-body">
-        <h2 class="section-title">Country-wise Data</h2>
-        <div id="countryLoading" class="text-center py-4">
-          <div class="spinner-border text-primary loading-spinner" role="status">
-            <span class="visually-hidden">Loading...</span>
-          </div>
-          <p class="text-muted mt-2">Loading country data...</p>
-        </div>
-        <div id="countryError" class="alert alert-warning d-none" role="alert">
-          Failed to load country data. <button class="btn btn-sm btn-outline-warning ms-2" onclick="loadCountryData()">Retry</button>
-        </div>
-        <div id="countryTableContainer" style="display: none;">
-          <div class="mb-3">
-            <input type="text" class="form-control" id="countrySearch" placeholder="Search countries..." aria-label="Search countries">
-          </div>
-          <div class="table-responsive">
-            <table class="table table-hover">
-              <thead class="table-light">
-                <tr>
-                  <th>Country</th>
-                  <th>Cases</th>
-                  <th>Active</th>
-                  <th>Recovered</th>
-                  <th>Deaths</th>
-                </tr>
-              </thead>
-              <tbody id="countryTableBody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- India Section -->
-    <section id="india" class="mb-5">
-      <h2 class="section-title">India Statistics</h2>
-      <div id="indiaLoading" class="text-center py-4">
-        <div class="spinner-border text-primary loading-spinner" role="status">
-          <span class="visually-hidden">Loading...</span>
-        </div>
-        <p class="text-muted mt-2">Loading India data...</p>
-      </div>
-      <div id="indiaError" class="alert alert-warning d-none" role="alert">
-        Failed to load India data. <button class="btn btn-sm btn-outline-warning ms-2" onclick="loadIndiaData()">Retry</button>
-      </div>
-      <div id="indiaStats" style="display: none;">
-        <div class="row g-4 mb-4">
-          <div class="col-md-6 col-lg-3">
-            <div class="stat-card card h-100 confirmed-card">
-              <div class="card-body">
-                <h3 class="card-title text-muted fs-6">Total Cases</h3>
-                <p class="display-6 fw-bold text-warning" id="indiaCases">-</p>
-                <p class="card-text text-muted small" id="indiaTodayCases">Loading...</p>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-6 col-lg-3">
-            <div class="stat-card card h-100 active-card">
-              <div class="card-body">
-                <h3 class="card-title text-muted fs-6">Active Cases</h3>
-                <p class="display-6 fw-bold text-info" id="indiaActive">-</p>
-                <p class="card-text text-muted small">Currently infected</p>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-6 col-lg-3">
-            <div class="stat-card card h-100 recovered-card">
-              <div class="card-body">
-                <h3 class="card-title text-muted fs-6">Recovered</h3>
-                <p class="display-6 fw-bold text-success" id="indiaRecovered">-</p>
-                <p class="card-text text-muted small" id="indiaRecoveryRate">Loading...</p>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-6 col-lg-3">
-            <div class="stat-card card h-100 deaths-card">
-              <div class="card-body">
-                <h3 class="card-title text-muted fs-6">Deaths</h3>
-                <p class="display-6 fw-bold text-danger" id="indiaDeaths">-</p>
-                <p class="card-text text-muted small" id="indiaDeathRate">Loading...</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card shadow-sm">
-          <div class="card-body">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-              <h3 class="section-title m-0">Top States</h3>
-              <input type="text" class="form-control w-auto" id="stateSearch" placeholder="Search states..." aria-label="Search states">
-            </div>
-            <div class="table-responsive">
-              <table class="table table-hover">
-                <thead class="table-light">
-                  <tr>
-                    <th>State</th>
-                    <th>Confirmed</th>
-                    <th>Active</th>
-                    <th>Recovered</th>
-                    <th>Deaths</th>
-                  </tr>
-                </thead>
-                <tbody id="stateTableBody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- District Data Section -->
-    <div id="districtSection" class="mb-5 card shadow-sm" style="display: none;">
-      <div class="card-body">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-          <h2 class="h2 m-0" id="districtTitle">District Data</h2>
-          <button class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('districtSection').style.display = 'none'">
-            <i class="bi bi-x"></i> Close
-          </button>
-        </div>
-        <div class="mb-3">
-          <input type="text" class="form-control" id="districtSearch" placeholder="Search districts..." aria-label="Search districts">
-        </div>
-        <div class="table-responsive">
-          <table class="table table-hover">
-            <thead class="table-light">
-              <tr>
-                <th>District</th>
-                <th>Confirmed</th>
-                <th>Active</th>
-                <th>Recovered</th>
-                <th>Deceased</th>
-              </tr>
-            </thead>
-            <tbody id="districtTableBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    <!-- Charts Section -->
-    <section class="row g-4 mb-5">
-      <div class="col-lg-6">
-        <div class="card shadow-sm h-100">
-          <div class="card-body">
-            <h2 class="section-title">Top Countries by Cases</h2>
-            <div class="chart-container">
-              <canvas id="countryChart" height="400" aria-label="Top Countries by COVID-19 Cases" role="img"></canvas>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="col-lg-6">
-        <div class="card shadow-sm h-100">
-          <div class="card-body">
-            <h2 class="section-title">Top Indian States by Cases</h2>
-            <div class="chart-container">
-              <canvas id="stateChart" height="400" aria-label="Top Indian States by COVID-19 Cases" role="img"></canvas>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Back to Top Button -->
-    <button id="backToTop" class="btn btn-primary rounded-circle shadow" style="position: fixed; bottom: 20px; right: 20px; display: none;">
-      <i class="bi bi-arrow-up"></i>
-    </button>
-
-    <footer class="text-center text-muted small mt-5 py-4 border-top">
-      <p>Made with ❤️ | Data sources: <a href="https://disease.sh" target="_blank">disease.sh API</a> and COVID-19 Tracker India API</p>
-      <p id="footerUpdate">Last fetched: -</p>
-    </footer>
   </div>
+  <div class="dateline">
+    <span id="lastUpdated" aria-live="polite">Loading latest figures…</span>
+    <span class="dot">·</span>
+    <span id="refreshCountdown">Refreshing in 45s</span>
+  </div>
+  <nav class="view-tabs" role="tablist" aria-label="Dashboard view">
+    <button class="tab-btn active" id="tabGlobal" role="tab" aria-selected="true">Global</button>
+    <button class="tab-btn" id="tabIndia" role="tab" aria-selected="false">India</button>
+  </nav>
+</header>
 
-  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-  <script src="js/script.js"></script>
+<main>
+  <div class="panel-alert" id="errorBanner" role="alert" hidden></div>
+
+  <section id="viewGlobal">
+    <section aria-labelledby="global-h">
+      <div class="section-head"><span class="rule"></span><h2 id="global-h">Global Overview</h2></div>
+      <div class="stat-grid" id="globalStats"></div>
+    </section>
+
+    <section aria-labelledby="movement-h">
+      <div class="section-head"><span class="rule"></span><h2 id="movement-h">Today's Movement</h2></div>
+      <div class="movement-grid">
+        <div class="movement-card" data-type="cases">
+          <span class="label">New cases today</span>
+          <span class="value mono" id="todayCases">–</span>
+          <div class="bar"><div class="bar-fill" id="todayCasesBar"></div></div>
+        </div>
+        <div class="movement-card" data-type="recovered">
+          <span class="label">New recoveries today</span>
+          <span class="value mono" id="todayRecovered">–</span>
+          <div class="bar"><div class="bar-fill" id="todayRecoveredBar"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="trend-h">
+      <div class="section-head"><span class="rule"></span><h2 id="trend-h">Cumulative Trend</h2>
+        <div class="time-filter" data-target="global" role="group" aria-label="Trend time range">
+          <button class="filter-btn active" data-range="daily">Daily</button>
+          <button class="filter-btn" data-range="weekly">Weekly</button>
+          <button class="filter-btn" data-range="monthly">Monthly</button>
+        </div>
+      </div>
+      <div class="chart-card"><canvas id="trendChart"></canvas></div>
+    </section>
+
+    <section aria-labelledby="country-h">
+      <div class="section-head"><span class="rule"></span><h2 id="country-h">Country Comparison</h2></div>
+      <div class="chart-card"><canvas id="countryChart"></canvas></div>
+      <input type="search" id="countrySearch" class="search-input" placeholder="Search countries…" aria-label="Search countries">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Country</th><th>Cases</th><th>Active</th><th>Recovered</th><th>Deaths</th></tr></thead>
+          <tbody id="countryTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+
+  <section id="viewIndia" hidden>
+    <section aria-labelledby="india-h">
+      <div class="section-head"><span class="rule"></span><h2 id="india-h">India — National Summary</h2></div>
+      <div class="stat-grid" id="indiaStats"></div>
+    </section>
+
+    <section aria-labelledby="state-h">
+      <div class="section-head"><span class="rule"></span><h2 id="state-h">State-wise Breakdown</h2>
+        <div class="time-filter" data-target="india" role="group" aria-label="Change time range">
+          <button class="filter-btn active" data-range="daily">Daily</button>
+          <button class="filter-btn" data-range="weekly">Weekly</button>
+          <button class="filter-btn" data-range="monthly">Monthly</button>
+        </div>
+      </div>
+      <p class="caveat" id="indiaSnapshotNote"></p>
+      <div class="chart-card"><canvas id="stateChart"></canvas></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>State</th><th>Confirmed</th><th>Active</th><th>Recovered</th><th>Deaths</th><th id="stateChangeHead">Change (daily)</th></tr></thead>
+          <tbody id="stateTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="district-h">
+      <div class="section-head"><span class="rule"></span><h2 id="district-h">District-wise Breakdown</h2></div>
+      <label class="state-select-label" for="stateSelect">State</label>
+      <select id="stateSelect" class="state-select"></select>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>District</th><th>Confirmed</th><th>Recovered</th><th>Deaths</th><th id="districtChangeHead">Change (daily)</th></tr></thead>
+          <tbody id="districtTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+</main>
+
+<footer>
+  <p>Global &amp; country data via <a href="https://disease.sh" target="_blank" rel="noopener">disease.sh</a> (Johns Hopkins CSSE), fetched directly from your browser. India state/district data via <a href="https://data.covid19india.org" target="_blank" rel="noopener">covid19india.org</a>, relayed through this app's server because that API doesn't support browser CORS requests.</p>
+  <p>Both upstream sources stopped daily collection (disease.sh in 2023, covid19india.org in late 2021), so figures reflect the last reported snapshot rather than live counts.</p>
+  <p id="footerFetched"></p>
+</footer>
+
+<script src="js/script.js"></script>
 </body>
 </html>
+

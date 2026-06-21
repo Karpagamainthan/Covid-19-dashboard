@@ -1,419 +1,462 @@
-// DOM Elements
-const elements = {
-  lastUpdated: document.getElementById('lastUpdated'),
-  globalCases: document.getElementById('globalCases'),
-  globalActive: document.getElementById('globalActive'),
-  globalRecovered: document.getElementById('globalRecovered'),
-  globalDeaths: document.getElementById('globalDeaths'),
-  globalTodayCases: document.getElementById('globalTodayCases'),
-  globalRecoveryRate: document.getElementById('globalRecoveryRate'),
-  globalDeathRate: document.getElementById('globalDeathRate'),
-  todayCasesBar: document.getElementById('todayCasesBar'),
-  todayRecoveredBar: document.getElementById('todayRecoveredBar'),
-  todayCasesProgress: document.getElementById('todayCasesProgress'),
-  todayRecoveredProgress: document.getElementById('todayRecoveredProgress'),
-  totalVaccinated: document.getElementById('totalVaccinated'),
-  fullyVaccinated: document.getElementById('fullyVaccinated'),
-  boosterDoses: document.getElementById('boosterDoses'),
-  countryTableBody: document.getElementById('countryTableBody'),
-  countryLoading: document.getElementById('countryLoading'),
-  countryTableContainer: document.getElementById('countryTableContainer'),
-  indiaCases: document.getElementById('indiaCases'),
-  indiaActive: document.getElementById('indiaActive'),
-  indiaRecovered: document.getElementById('indiaRecovered'),
-  indiaDeaths: document.getElementById('indiaDeaths'),
-  indiaTodayCases: document.getElementById('indiaTodayCases'),
-  indiaRecoveryRate: document.getElementById('indiaRecoveryRate'),
-  indiaDeathRate: document.getElementById('indiaDeathRate'),
-  stateTableBody: document.getElementById('stateTableBody'),
-  indiaLoading: document.getElementById('indiaLoading'),
-  indiaStats: document.getElementById('indiaStats'),
-  districtSection: document.getElementById('districtSection'),
-  districtTitle: document.getElementById('districtTitle'),
-  districtTableBody: document.getElementById('districtTableBody'),
-  footerUpdate: document.getElementById('footerUpdate'),
-  toggleDark: document.getElementById('toggleDark')
-};
+(function(){
+  'use strict';
 
-// Charts
-let trendChart, countryChart, stateChart;
+  var DISEASE_SH = 'https://disease.sh/v3/covid-19';
+  var ENDPOINTS = {
+    global: DISEASE_SH + '/all',
+    countries: DISEASE_SH + '/countries?sort=cases',
+    historical: DISEASE_SH + '/historical/all?lastdays=max',
+    indiaCountry: DISEASE_SH + '/countries/India',
+    indiaStates: '/api/india-states' // relayed server-side; covid19india.org has no CORS headers
+  };
 
-// Format numbers with commas
-function formatNumber(num) {
-  return num ? num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",") : "-";
-}
+  var STATE_NAMES = {
+    AN:'Andaman and Nicobar Islands', AP:'Andhra Pradesh', AR:'Arunachal Pradesh', AS:'Assam',
+    BR:'Bihar', CH:'Chandigarh', CT:'Chhattisgarh', DL:'Delhi',
+    DN:'Dadra and Nagar Haveli and Daman and Diu', GA:'Goa', GJ:'Gujarat', HP:'Himachal Pradesh',
+    HR:'Haryana', JH:'Jharkhand', JK:'Jammu and Kashmir', KA:'Karnataka', KL:'Kerala',
+    LA:'Ladakh', LD:'Lakshadweep', MH:'Maharashtra', ML:'Meghalaya', MN:'Manipur',
+    MP:'Madhya Pradesh', MZ:'Mizoram', NL:'Nagaland', OR:'Odisha', PB:'Punjab',
+    PY:'Puducherry', RJ:'Rajasthan', SK:'Sikkim', TG:'Telangana', TN:'Tamil Nadu',
+    TR:'Tripura', UP:'Uttar Pradesh', UT:'Uttarakhand', WB:'West Bengal'
+  };
 
-// Calculate percentage
-function calculatePercentage(part, total) {
-  return total > 0 ? ((part / total) * 100).toFixed(2) : 0;
-}
+  var STORAGE_KEY = 'covid-dashboard-theme';
+  var REFRESH_SECONDS = 45;
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Animate number counting
-function animateNumber(el, value) {
-  const duration = 1000;
-  const stepTime = 10;
-  const steps = duration / stepTime;
-  let count = 0;
-  const increment = value / steps;
-  const interval = setInterval(() => {
-    count += increment;
-    if (count >= value) {
-      el.textContent = formatNumber(value);
-      clearInterval(interval);
-    } else {
-      el.textContent = formatNumber(Math.floor(count));
-    }
-  }, stepTime);
-}
+  var charts = { trend: null, country: null, state: null };
+  var countriesCache = [];
+  var rawHistorical = null;
+  var indiaStatesCache = null;
+  var globalRange = 'daily';
+  var indiaRange = 'daily';
+  var searchPaused = false;
+  var countdownId = null;
 
-// Fetch data from API
-async function fetchData(url) {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Network response was not ok');
-    return await response.json();
-  } catch (error) {
-    console.error('Error fetching data:', error);
-    return { error: 'Failed to fetch data' };
+  /* ---------- theme preference ---------- */
+  function getPref(key, fallback) {
+    try {
+      var v = localStorage.getItem(key);
+      return v !== null ? v : fallback;
+    } catch (e) { return fallback; }
   }
-}
+  function setPref(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) {}
+  }
 
-// Dark Mode Toggle
-elements.toggleDark.addEventListener('click', () => {
-  document.body.classList.toggle('dark-mode');
-  localStorage.setItem('darkMode', document.body.classList.contains('dark-mode'));
-  
-  // Update charts for dark mode
-  if (trendChart) updateChartColors(trendChart);
-  if (countryChart) updateChartColors(countryChart);
-  if (stateChart) updateChartColors(stateChart);
-});
-
-// Check for saved dark mode preference
-if (localStorage.getItem('darkMode') === 'true') {
-  document.body.classList.add('dark-mode');
-}
-
-// Update chart colors based on dark mode
-function updateChartColors(chart) {
-  const isDark = document.body.classList.contains('dark-mode');
-  const textColor = isDark ? '#f8f9fa' : '#212529';
-  const gridColor = isDark ? '#4a5568' : '#e9ecef';
-  
-  if (chart.options.scales) {
-    if (chart.options.scales.x) {
-      chart.options.scales.x.ticks.color = textColor;
-      chart.options.scales.x.grid.color = gridColor;
+  /* ---------- formatting ---------- */
+  function fmt(n) {
+    if (n === null || n === undefined || Number.isNaN(Number(n))) return '–';
+    return Math.round(Number(n)).toLocaleString('en-US');
+  }
+  function pct(part, total) {
+    return total > 0 ? ((part / total) * 100).toFixed(1) : '0.0';
+  }
+  function countUp(el, value) {
+    if (value === null || value === undefined || Number.isNaN(Number(value))) {
+      el.textContent = '–';
+      return;
     }
-    if (chart.options.scales.y) {
-      chart.options.scales.y.ticks.color = textColor;
-      chart.options.scales.y.grid.color = gridColor;
+    if (reduceMotion) { el.textContent = fmt(value); return; }
+    var duration = 700, start = performance.now(), target = Number(value);
+    function tick(now) {
+      var progress = Math.min((now - start) / duration, 1);
+      el.textContent = fmt(target * progress);
+      if (progress < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  /* ---------- fetch ---------- */
+  async function fetchJSON(url, timeout) {
+    var controller = new AbortController();
+    var id = setTimeout(function(){ controller.abort(); }, timeout || 12000);
+    try {
+      var res = await fetch(url, { signal: controller.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally {
+      clearTimeout(id);
     }
   }
-  
-  chart.update();
-}
 
-// Load global data
-async function loadGlobalData() {
-  const global = await fetchData('/api/global');
-  if (global && !global.error) {
-    animateNumber(elements.globalCases, global.cases);
-    animateNumber(elements.globalActive, global.active);
-    animateNumber(elements.globalRecovered, global.recovered);
-    animateNumber(elements.globalDeaths, global.deaths);
-
-    elements.globalTodayCases.textContent = `+${formatNumber(global.todayCases)} today`;
-    elements.globalRecoveryRate.textContent = `${calculatePercentage(global.recovered, global.cases)}% recovery rate`;
-    elements.globalDeathRate.textContent = `${calculatePercentage(global.deaths, global.cases)}% fatality rate`;
-    elements.lastUpdated.textContent = `Last updated: ${new Date(global.updated).toLocaleString()}`;
-    elements.footerUpdate.textContent = `Last fetched: ${new Date().toLocaleString()}`;
-
-    elements.todayCasesBar.textContent = formatNumber(global.todayCases);
-    elements.todayRecoveredBar.textContent = formatNumber(global.todayRecovered);
-    elements.todayCasesProgress.style.width = `${calculatePercentage(global.todayCases, global.cases)}%`;
-    elements.todayRecoveredProgress.style.width = `${calculatePercentage(global.todayRecovered, global.cases)}%`;
-    return true;
+  /* ---------- stat cards ---------- */
+  function renderStatCards(container, items) {
+    container.innerHTML = items.map(function(i){
+      return '<div class="stat-card" data-type="' + i.type + '">' +
+        '<span class="stat-label">' + i.label + '</span>' +
+        '<span class="stat-value mono"></span>' +
+        '<span class="stat-caption">' + i.caption + '</span>' +
+        '</div>';
+    }).join('');
+    var cards = container.querySelectorAll('.stat-card');
+    cards.forEach(function(card, idx){
+      countUp(card.querySelector('.stat-value'), items[idx].value);
+    });
   }
-  return false;
-}
 
-// Load vaccination data
-async function loadVaccinationData() {
-  const data = await fetchData('/api/vaccinations');
-  if (data && !data.error) {
-    animateNumber(elements.totalVaccinated, data.total);
-    animateNumber(elements.fullyVaccinated, data.fullyVaccinated);
-    animateNumber(elements.boosterDoses, data.booster);
-    return true;
+  function overviewItems(data) {
+    return [
+      { type:'cases', label:'Total Cases', value:data.cases, caption:'+' + fmt(data.todayCases) + ' today' },
+      { type:'active', label:'Active Cases', value:data.active, caption:'Currently infected' },
+      { type:'recovered', label:'Recovered', value:data.recovered, caption: pct(data.recovered, data.cases) + '% of total' },
+      { type:'deaths', label:'Deaths', value:data.deaths, caption: pct(data.deaths, data.cases) + '% fatality rate' }
+    ];
   }
-  return false;
-}
 
-// Load trend data
-async function loadTrendData() {
-  const history = await fetchData('/api/global/history');
-  if (!history || history.error) return;
+  function renderMovement(data) {
+    document.getElementById('todayCases').textContent = '+' + fmt(data.todayCases);
+    document.getElementById('todayRecovered').textContent = '+' + fmt(data.todayRecovered);
+    document.getElementById('todayCasesBar').style.width = pct(data.todayCases, data.cases) + '%';
+    document.getElementById('todayRecoveredBar').style.width = pct(data.todayRecovered, data.cases) + '%';
+  }
 
-  const dates = Object.keys(history.cases || {}).slice(-14);
-  const values = Object.values(history.cases || {}).slice(-14);
-  const ctx = document.getElementById('trendChart').getContext('2d');
+  /* ---------- ticker ---------- */
+  function updateTicker(g) {
+    var updated = new Date(g.updated).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
+    var text = 'GLOBAL CASES ' + fmt(g.cases) + '   ·   ACTIVE ' + fmt(g.active) +
+      '   ·   RECOVERED ' + fmt(g.recovered) + '   ·   DEATHS ' + fmt(g.deaths) +
+      '   ·   SOURCE DATA AS OF ' + updated + '        ';
+    document.getElementById('ticker').textContent = text + text;
+  }
 
-  if (trendChart) trendChart.destroy();
-  trendChart = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: dates.map(date => new Date(date).toLocaleDateString()),
-      datasets: [{
-        label: 'Daily Cases',
-        data: values,
-        borderColor: 'rgba(220, 53, 69, 1)',
-        backgroundColor: 'rgba(220, 53, 69, 0.1)',
-        fill: true,
-        tension: 0.3
-      }]
-    },
-    options: {
+  /* ---------- charts ---------- */
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+  function baseChartOptions(showLegend) {
+    var text = cssVar('--ink'), grid = cssVar('--border');
+    return {
       responsive: true,
+      maintainAspectRatio: false,
       plugins: {
-        legend: { display: true }
+        legend: { display: !!showLegend, labels: { color: text } },
+        tooltip: { callbacks: { label: function(ctx){ return ctx.dataset.label + ': ' + fmt(ctx.raw); } } }
       },
       scales: {
-        x: {
-          ticks: {
-            color: document.body.classList.contains('dark-mode') ? '#f8f9fa' : '#212529'
-          },
-          grid: {
-            color: document.body.classList.contains('dark-mode') ? '#4a5568' : '#e9ecef'
-          }
-        },
-        y: {
-          beginAtZero: true,
-          ticks: {
-            callback: val => formatNumber(val),
-            color: document.body.classList.contains('dark-mode') ? '#f8f9fa' : '#212529'
-          },
-          grid: {
-            color: document.body.classList.contains('dark-mode') ? '#4a5568' : '#e9ecef'
-          }
-        }
+        x: { ticks: { color: text }, grid: { color: grid } },
+        y: { beginAtZero: true, ticks: { color: text, callback: fmt }, grid: { color: grid } }
       }
-    }
-  });
-}
+    };
+  }
+  function refreshChartTheme(chart, showLegend) {
+    if (!chart) return;
+    var opts = baseChartOptions(showLegend);
+    chart.options.plugins.legend.labels.color = opts.plugins.legend.labels.color;
+    chart.options.scales.x.ticks.color = opts.scales.x.ticks.color;
+    chart.options.scales.x.grid.color = opts.scales.x.grid.color;
+    chart.options.scales.y.ticks.color = opts.scales.y.ticks.color;
+    chart.options.scales.y.grid.color = opts.scales.y.grid.color;
+    chart.update();
+  }
 
-// Load country data
-async function loadCountryData() {
-  const data = await fetchData('/api/countries');
-  if (data && !data.error && Array.isArray(data)) {
-    elements.countryLoading.style.display = 'none';
-    elements.countryTableContainer.style.display = 'block';
+  // Pick the most recent `count` dates, then thin them out to one per `step`
+  // days so "weekly"/"monthly" views show a longer span without huge datasets.
+  function sampleDates(allDates, count, step) {
+    var slice = allDates.slice(-count);
+    if (step <= 1) return slice;
+    var picked = [];
+    for (var i = slice.length - 1; i >= 0; i -= step) picked.unshift(slice[i]);
+    return picked;
+  }
 
-    // Populate table
-    const topCountries = data.slice(0, 20);
-    elements.countryTableBody.innerHTML = topCountries.map(country => `
-      <tr>
-        <td>
-          <div class="d-flex align-items-center">
-            <img src="${country.countryInfo?.flag || ''}" class="me-2" width="24" alt="${country.country} flag">
-            ${country.country}
-          </div>
-        </td>
-        <td>${formatNumber(country.cases)}</td>
-        <td>${formatNumber(country.active)}</td>
-        <td>${formatNumber(country.recovered)}</td>
-        <td>${formatNumber(country.deaths)}</td>
-      </tr>
-    `).join('');
+  function rangeToSample(allDates, range) {
+    if (range === 'weekly') return sampleDates(allDates, 180, 7);
+    if (range === 'monthly') return sampleDates(allDates, allDates.length, 30);
+    return sampleDates(allDates, 14, 1);
+  }
 
-    // Create chart
-    if (countryChart) countryChart.destroy();
-    const ctx = document.getElementById('countryChart').getContext('2d');
-    countryChart = new Chart(ctx, {
+  function renderTrendChart() {
+    if (!rawHistorical) return;
+    var allDates = Object.keys(rawHistorical.cases || {});
+    var dates = rangeToSample(allDates, globalRange);
+    var labels = dates.map(function(d){
+      return new Date(d).toLocaleDateString('en-US', { month:'short', day:'numeric', year: globalRange === 'monthly' ? '2-digit' : undefined });
+    });
+    var pick = function(series){ return dates.map(function(d){ return series[d]; }); };
+    var ctx = document.getElementById('trendChart').getContext('2d');
+    if (charts.trend) charts.trend.destroy();
+    charts.trend = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [
+          { label:'Cases', data:pick(rawHistorical.cases||{}), borderColor:cssVar('--accent-cases'), backgroundColor:'transparent', tension:.3 },
+          { label:'Recovered', data:pick(rawHistorical.recovered||{}), borderColor:cssVar('--accent-recovered'), backgroundColor:'transparent', tension:.3 },
+          { label:'Deaths', data:pick(rawHistorical.deaths||{}), borderColor:cssVar('--accent-deaths'), backgroundColor:'transparent', tension:.3 }
+        ]
+      },
+      options: baseChartOptions(true)
+    });
+  }
+
+  function renderCountryChart(list) {
+    var ctx = document.getElementById('countryChart').getContext('2d');
+    if (charts.country) charts.country.destroy();
+    charts.country = new Chart(ctx, {
       type: 'bar',
       data: {
-        labels: topCountries.slice(0, 10).map(c => c.country),
-        datasets: [{
-          label: 'Confirmed Cases',
-          data: topCountries.slice(0, 10).map(c => c.cases),
-          backgroundColor: 'rgba(220, 53, 69, 0.7)'
-        }]
+        labels: list.map(function(c){ return c.country; }),
+        datasets: [{ label:'Confirmed Cases', data:list.map(function(c){ return c.cases; }), backgroundColor:cssVar('--accent-cases') }]
       },
-      options: {
-        responsive: true,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: {
-              label: function (context) {
-                return `${context.dataset.label}: ${formatNumber(context.raw)}`;
-              }
-            }
-          }
-        },
-        scales: {
-          x: {
-            ticks: {
-              color: document.body.classList.contains('dark-mode') ? '#f8f9fa' : '#212529'
-            },
-            grid: {
-              color: document.body.classList.contains('dark-mode') ? '#4a5568' : '#e9ecef'
-            }
-          },
-          y: {
-            beginAtZero: true,
-            ticks: {
-              callback: function (value) {
-                return formatNumber(value);
-              },
-              color: document.body.classList.contains('dark-mode') ? '#f8f9fa' : '#212529'
-            },
-            grid: {
-              color: document.body.classList.contains('dark-mode') ? '#4a5568' : '#e9ecef'
-            }
-          }
-        }
-      }
+      options: baseChartOptions(false)
     });
-    return true;
   }
-  return false;
-}
 
-// Load India data
-async function loadIndiaData() {
-  const india = await fetchData('/api/india');
-  const statesData = await fetchData('/api/india/states');
+  /* ---------- country table ---------- */
+  function renderCountryTable(list) {
+    var tbody = document.getElementById('countryTableBody');
+    tbody.innerHTML = list.slice(0, 25).map(function(c){
+      var flag = (c.countryInfo && c.countryInfo.flag) ? c.countryInfo.flag : '';
+      return '<tr>' +
+        '<td>' + (flag ? '<img class="flag" src="' + flag + '" alt="">' : '') + c.country + '</td>' +
+        '<td class="mono">' + fmt(c.cases) + '</td>' +
+        '<td class="mono">' + fmt(c.active) + '</td>' +
+        '<td class="mono">' + fmt(c.recovered) + '</td>' +
+        '<td class="mono">' + fmt(c.deaths) + '</td>' +
+        '</tr>';
+    }).join('');
+  }
 
-  if (india && !india.error) {
-    elements.indiaLoading.style.display = 'none';
-    elements.indiaStats.style.display = 'block';
+  /* ---------- India: state & district breakdown ---------- */
+  function deltaFor(node, range) {
+    if (!node) return 0;
+    if (range === 'weekly') return (node.delta7 && node.delta7.confirmed) || 0;
+    if (range === 'monthly') return (node.delta21_14 && node.delta21_14.confirmed) || 0;
+    return (node.delta && node.delta.confirmed) || 0;
+  }
+  function rangeLabel(range) {
+    return range === 'weekly' ? 'weekly' : (range === 'monthly' ? 'monthly' : 'daily');
+  }
 
-    // Update summary cards
-    animateNumber(elements.indiaCases, india.cases);
-    animateNumber(elements.indiaActive, india.active);
-    animateNumber(elements.indiaRecovered, india.recovered);
-    animateNumber(elements.indiaDeaths, india.deaths);
-    elements.indiaTodayCases.textContent = `+${formatNumber(india.todayCases)} today`;
-    elements.indiaRecoveryRate.textContent = `${calculatePercentage(india.recovered, india.cases)}% recovery rate`;
-    elements.indiaDeathRate.textContent = `${calculatePercentage(india.deaths, india.cases)}% fatality rate`;
+  function stateRows() {
+    if (!indiaStatesCache) return [];
+    return Object.keys(indiaStatesCache)
+      .filter(function(code){ return code !== 'TT' && STATE_NAMES[code]; })
+      .map(function(code){
+        var s = indiaStatesCache[code];
+        var t = s.total || {};
+        return {
+          code: code,
+          name: STATE_NAMES[code],
+          confirmed: t.confirmed || 0,
+          recovered: t.recovered || 0,
+          deaths: t.deceased || 0,
+          active: (t.confirmed || 0) - (t.recovered || 0) - (t.deceased || 0),
+          change: deltaFor(s, indiaRange)
+        };
+      })
+      .sort(function(a, b){ return b.confirmed - a.confirmed; });
+  }
 
-    // Populate state table
-    if (statesData && !statesData.error && Array.isArray(statesData)) {
-      elements.stateTableBody.innerHTML = statesData
-        .sort((a, b) => b.cases - a.cases)
-        .slice(0, 15)
-        .map(state => `
-          <tr onclick="loadDistricts('${state.state}')" style="cursor: pointer;">
-            <td class="fw-semibold">${state.state}</td>
-            <td>${formatNumber(state.cases)}</td>
-            <td>${formatNumber(state.active)}</td>
-            <td>${formatNumber(state.recovered)}</td>
-            <td>${formatNumber(state.deaths)}</td>
-          </tr>
-        `).join('');
+  function renderStateChart(rows) {
+    var top = rows.slice().sort(function(a, b){ return b.change - a.change; }).slice(0, 10);
+    var ctx = document.getElementById('stateChart').getContext('2d');
+    if (charts.state) charts.state.destroy();
+    charts.state = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: top.map(function(s){ return s.name; }),
+        datasets: [{ label:'Change (' + rangeLabel(indiaRange) + ')', data: top.map(function(s){ return s.change; }), backgroundColor: cssVar('--accent-active') }]
+      },
+      options: baseChartOptions(false)
+    });
+  }
 
-      // Create chart
-      if (stateChart) stateChart.destroy();
-      const ctx = document.getElementById('stateChart').getContext('2d');
-      stateChart = new Chart(ctx, {
-        type: 'bar',
-        data: {
-          labels: statesData.slice(0, 10).map(s => s.state),
-          datasets: [{
-            label: 'Confirmed Cases',
-            data: statesData.slice(0, 10).map(s => s.cases),
-            backgroundColor: 'rgba(13, 110, 253, 0.7)'
-          }]
-        },
-        options: {
-          responsive: true,
-          plugins: {
-            legend: { display: false },
-            tooltip: {
-              callbacks: {
-                label: function (context) {
-                  return `${context.dataset.label}: ${formatNumber(context.raw)}`;
-                }
-              }
-            }
-          },
-          scales: {
-            x: {
-              ticks: {
-                color: document.body.classList.contains('dark-mode') ? '#f8f9fa' : '#212529'
-              },
-              grid: {
-                color: document.body.classList.contains('dark-mode') ? '#4a5568' : '#e9ecef'
-              }
-            },
-            y: {
-              beginAtZero: true,
-              ticks: {
-                callback: function (value) {
-                  return formatNumber(value);
-                },
-                color: document.body.classList.contains('dark-mode') ? '#f8f9fa' : '#212529'
-              },
-              grid: {
-                color: document.body.classList.contains('dark-mode') ? '#4a5568' : '#e9ecef'
-              }
-            }
-          }
-        }
+  function renderStateTable(rows) {
+    var tbody = document.getElementById('stateTableBody');
+    tbody.innerHTML = rows.map(function(s){
+      return '<tr data-code="' + s.code + '">' +
+        '<td>' + s.name + '</td>' +
+        '<td class="mono">' + fmt(s.confirmed) + '</td>' +
+        '<td class="mono">' + fmt(s.active) + '</td>' +
+        '<td class="mono">' + fmt(s.recovered) + '</td>' +
+        '<td class="mono">' + fmt(s.deaths) + '</td>' +
+        '<td class="mono">+' + fmt(s.change) + '</td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  function renderIndiaStates() {
+    if (!indiaStatesCache) return;
+    document.getElementById('stateChangeHead').textContent = 'Change (' + rangeLabel(indiaRange) + ')';
+    document.getElementById('districtChangeHead').textContent = 'Change (' + rangeLabel(indiaRange) + ')';
+    var rows = stateRows();
+    renderStateTable(rows);
+    renderStateChart(rows);
+    renderDistrictTable();
+  }
+
+  function populateStateSelect() {
+    var select = document.getElementById('stateSelect');
+    if (!indiaStatesCache || select.options.length) return;
+    var codes = Object.keys(indiaStatesCache).filter(function(c){ return c !== 'TT' && STATE_NAMES[c]; });
+    codes.sort(function(a, b){ return STATE_NAMES[a].localeCompare(STATE_NAMES[b]); });
+    select.innerHTML = codes.map(function(c){ return '<option value="' + c + '">' + STATE_NAMES[c] + '</option>'; }).join('');
+    select.value = codes.indexOf('MH') !== -1 ? 'MH' : codes[0];
+  }
+
+  function renderDistrictTable() {
+    var select = document.getElementById('stateSelect');
+    var code = select.value;
+    var state = indiaStatesCache && indiaStatesCache[code];
+    var tbody = document.getElementById('districtTableBody');
+    if (!state || !state.districts) { tbody.innerHTML = ''; return; }
+    var rows = Object.keys(state.districts).map(function(name){
+      var d = state.districts[name];
+      var t = d.total || {};
+      return { name: name, confirmed: t.confirmed || 0, recovered: t.recovered || 0, deaths: t.deceased || 0, change: deltaFor(d, indiaRange) };
+    }).sort(function(a, b){ return b.confirmed - a.confirmed; });
+    tbody.innerHTML = rows.map(function(d){
+      return '<tr>' +
+        '<td>' + d.name + '</td>' +
+        '<td class="mono">' + fmt(d.confirmed) + '</td>' +
+        '<td class="mono">' + fmt(d.recovered) + '</td>' +
+        '<td class="mono">' + fmt(d.deaths) + '</td>' +
+        '<td class="mono">+' + fmt(d.change) + '</td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  /* ---------- theme ---------- */
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    document.getElementById('darkToggle').textContent = theme === 'dark' ? '☀' : '🌙';
+    refreshChartTheme(charts.trend, true);
+    refreshChartTheme(charts.country, false);
+    refreshChartTheme(charts.state, false);
+  }
+
+  /* ---------- view tabs ---------- */
+  function switchView(view) {
+    document.getElementById('viewGlobal').hidden = view !== 'global';
+    document.getElementById('viewIndia').hidden = view !== 'india';
+    document.getElementById('tabGlobal').classList.toggle('active', view === 'global');
+    document.getElementById('tabGlobal').setAttribute('aria-selected', view === 'global');
+    document.getElementById('tabIndia').classList.toggle('active', view === 'india');
+    document.getElementById('tabIndia').setAttribute('aria-selected', view === 'india');
+  }
+
+  /* ---------- time filters ---------- */
+  function bindTimeFilter(group, onChange) {
+    group.querySelectorAll('.filter-btn').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        group.querySelectorAll('.filter-btn').forEach(function(b){ b.classList.remove('active'); });
+        btn.classList.add('active');
+        onChange(btn.getAttribute('data-range'));
       });
-    }
-
-    return true;
+    });
   }
 
-  return false;
-}
-
-// Load district data
-window.loadDistricts = async function (state) {
-  const data = await fetchData(`/api/india/states/${encodeURIComponent(state)}`);
-  if (data && !data.error && Array.isArray(data)) {
-    elements.districtTitle.textContent = `Districts of ${state}`;
-
-    // Populate district table
-    elements.districtTableBody.innerHTML = data.map(district => `
-      <tr>
-        <td class="fw-semibold">${district.district}</td>
-        <td>${formatNumber(district.confirmed)}</td>
-        <td>${formatNumber(district.active)}</td>
-        <td>${formatNumber(district.recovered)}</td>
-        <td>${formatNumber(district.deceased)}</td>
-      </tr>
-    `).join('');
-
-    // Show district section
-    elements.districtSection.style.display = 'block';
-    elements.districtSection.scrollIntoView({ behavior: 'smooth' });
-  } else if (data && data.error) {
-    alert(`Error loading district data: ${data.error}`);
-  }
-};
-
-// Initialize the dashboard
-async function initDashboard() {
-  try {
-    const [globalLoaded, vaccinationLoaded, trendLoaded, countriesLoaded, indiaLoaded] = await Promise.all([
-      loadGlobalData(),
-      loadVaccinationData(),
-      loadTrendData(),
-      loadCountryData(),
-      loadIndiaData()
+  /* ---------- data load + render ---------- */
+  async function loadAndRender() {
+    var results = await Promise.allSettled([
+      fetchJSON(ENDPOINTS.global),
+      fetchJSON(ENDPOINTS.countries),
+      fetchJSON(ENDPOINTS.historical),
+      fetchJSON(ENDPOINTS.indiaCountry),
+      fetchJSON(ENDPOINTS.indiaStates)
     ]);
+    var globalR = results[0], countriesR = results[1], historicalR = results[2], indiaCountryR = results[3], indiaStatesR = results[4];
+    var failures = [];
 
-    if (!globalLoaded || !countriesLoaded || !indiaLoaded || !vaccinationLoaded || !trendLoaded) {
-      elements.lastUpdated.textContent = "Failed to load some data. Please refresh the page.";
+    if (globalR.status === 'fulfilled') {
+      renderStatCards(document.getElementById('globalStats'), overviewItems(globalR.value));
+      renderMovement(globalR.value);
+      updateTicker(globalR.value);
+      document.getElementById('lastUpdated').textContent = 'Source data as of ' + new Date(globalR.value.updated).toLocaleString();
+    } else { failures.push('global figures'); }
+
+    if (countriesR.status === 'fulfilled' && Array.isArray(countriesR.value)) {
+      countriesCache = countriesR.value.slice().sort(function(a,b){ return b.cases - a.cases; });
+      renderCountryTable(countriesCache);
+      renderCountryChart(countriesCache.slice(0, 10));
+    } else { failures.push('country comparison'); }
+
+    if (historicalR.status === 'fulfilled') {
+      rawHistorical = historicalR.value;
+      renderTrendChart();
+    } else { failures.push('historical trend'); }
+
+    if (indiaCountryR.status === 'fulfilled') {
+      renderStatCards(document.getElementById('indiaStats'), overviewItems(indiaCountryR.value));
+    } else { failures.push('India national summary'); }
+
+    if (indiaStatesR.status === 'fulfilled' && indiaStatesR.value && !indiaStatesR.value.error) {
+      indiaStatesCache = indiaStatesR.value;
+      var meta = indiaStatesCache.TT && indiaStatesCache.TT.meta;
+      document.getElementById('indiaSnapshotNote').textContent = meta
+        ? 'State/district figures last reported ' + meta.date + '. "Monthly" change uses the closest available window in the source data (day-21 to day-14 before that date).'
+        : '';
+      populateStateSelect();
+      renderIndiaStates();
+    } else { failures.push('India state/district data'); }
+
+    var banner = document.getElementById('errorBanner');
+    if (failures.length) {
+      banner.hidden = false;
+      banner.textContent = 'Could not load: ' + failures.join(', ') + '. The upstream API may be temporarily unavailable — try refreshing.';
+    } else {
+      banner.hidden = true;
     }
-  } catch (error) {
-    console.error('Dashboard initialization error:', error);
-    elements.lastUpdated.textContent = "Failed to load data. Please try again later.";
-  }
-}
 
-// Start the dashboard
-document.addEventListener('DOMContentLoaded', initDashboard);
+    document.getElementById('footerFetched').textContent = 'Page fetched ' + new Date().toLocaleString();
+  }
+
+  function resetCountdown() {
+    var remaining = REFRESH_SECONDS;
+    document.getElementById('refreshCountdown').textContent = 'Refreshing in ' + remaining + 's';
+    if (countdownId) clearInterval(countdownId);
+    countdownId = setInterval(function(){
+      if (searchPaused) return;
+      remaining -= 1;
+      if (remaining <= 0) {
+        loadAndRender();
+        remaining = REFRESH_SECONDS;
+      }
+      document.getElementById('refreshCountdown').textContent = 'Refreshing in ' + remaining + 's';
+    }, 1000);
+  }
+
+  /* ---------- init ---------- */
+  async function init() {
+    applyTheme(getPref(STORAGE_KEY, 'light'));
+
+    document.getElementById('darkToggle').addEventListener('click', function(){
+      var current = document.documentElement.getAttribute('data-theme') || 'light';
+      var next = current === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      setPref(STORAGE_KEY, next);
+    });
+    document.getElementById('refreshBtn').addEventListener('click', function(){ loadAndRender(); resetCountdown(); });
+
+    document.getElementById('tabGlobal').addEventListener('click', function(){ switchView('global'); });
+    document.getElementById('tabIndia').addEventListener('click', function(){ switchView('india'); });
+
+    bindTimeFilter(document.querySelector('.time-filter[data-target="global"]'), function(range){
+      globalRange = range;
+      renderTrendChart();
+    });
+    bindTimeFilter(document.querySelector('.time-filter[data-target="india"]'), function(range){
+      indiaRange = range;
+      renderIndiaStates();
+    });
+
+    document.getElementById('stateSelect').addEventListener('change', renderDistrictTable);
+
+    var searchInput = document.getElementById('countrySearch');
+    searchInput.addEventListener('focus', function(){ searchPaused = true; });
+    searchInput.addEventListener('blur', function(){ searchPaused = false; });
+    searchInput.addEventListener('input', function(e){
+      var q = e.target.value.trim().toLowerCase();
+      var filtered = q ? countriesCache.filter(function(c){ return c.country.toLowerCase().indexOf(q) !== -1; }) : countriesCache;
+      renderCountryTable(filtered);
+    });
+
+    resetCountdown();
+    await loadAndRender();
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+})();
